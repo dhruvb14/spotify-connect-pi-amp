@@ -1,0 +1,24 @@
+[Unit]
+Description=Spotify Connect (librespot) on the DigiAMP+
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=librespot
+Group=audio
+Environment="SPOTIFY_NAME=Pi Amp"
+# Loudest allowed level for the amp's hardware Digital control (207 = 0 dB, 0.5 dB/step).
+# 199 = -4 dB: the level found by ramp test on the 12 V supply (audible distortion on heavy bass, no under-voltage). Keep in sync with pi-amp-knob.service.
+Environment="MAX_RAW=199"
+# Drop libmdns warnings about malformed packets from the UniFi mDNS reflector
+# (~55/min); they wear the SD card via the journal and cost CPU.
+Environment="RUST_LOG=libmdns=error,librespot=info"
+# Only for a librespot binary built with an unversioned ALSA stub (older builds; silent
+# playback). Binaries from build/ don't need it. See alsa-versionfix.c to enable.
+#Environment="LD_PRELOAD=/usr/local/lib/librespot/libalsa-versionfix.so"
+ExecStart=/usr/local/bin/pi-amp-spotify
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

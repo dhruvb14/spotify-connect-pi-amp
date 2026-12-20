@@ -1,0 +1,15 @@
+[Unit]
+Description=Pi Amp power/playback debug logger (RAM-buffered)
+After=sound.target
+
+[Service]
+ExecStart=/usr/local/bin/pi-amp-powerlog.sh
+# Send SIGTERM so the script flushes its RAM buffer before exiting.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Restart=always
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

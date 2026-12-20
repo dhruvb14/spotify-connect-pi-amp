@@ -1,0 +1,20 @@
+# --- Compiled artifacts: never commit (source-only repo) ---
+# librespot binary produced by build/build-librespot-armv6.sh
+pi-amp-spotify/librespot
+# Compiled ALSA shim (built on the Pi by install.sh)
+*.so
+*.so.*
+*.o
+# Packaged tarballs and other outputs from ./package.sh
+dist/
+*.tar.gz
+# Build workspace (Rust toolchain checkout, stub library, cargo target dir)
+build/work/
+target/
+
+# --- Leftovers ---
+*.before-build-section
+*.tmp.md
+__pycache__/
+*.pyc
+.DS_Store

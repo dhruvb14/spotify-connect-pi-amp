@@ -1,0 +1,13 @@
+[Unit]
+Description=Volume knob for the DigiAMP+
+After=sound.target
+
+[Service]
+# Keep in sync with MAX_RAW in librespot.service.
+Environment="MAX_RAW=199"
+ExecStart=/usr/bin/python3 /usr/local/bin/pi-amp-knob.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
