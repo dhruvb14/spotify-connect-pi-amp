@@ -47,7 +47,7 @@ Then pick **Pi Amp** in the Spotify app. Check health with `~/pi-amp-spotify/sta
 | `pi-amp-knob.py` | `/usr/local/bin/` | Knob daemon (libgpiod edge events) |
 | `librespot.service`, `pi-amp-knob.service` | `/etc/systemd/system/` | Services; `MAX_RAW` is set here |
 | `status.sh` | (run in place) | Power, volume, playback, ALSA buffer sizes and service health |
-| `pi-amp-powerlog.sh` + `.service` | `/usr/local/bin/`, `/etc/systemd/system/` | **Debug logger, installed but not enabled.** Samples power/underruns every second into RAM, writes to `/var/log/pi-amp-power.log` every 5 min, and immediately (with fsync) on a power dip or audio underrun. ~1% CPU. Enable: `sudo systemctl enable --now pi-amp-powerlog` |
+| `pi-amp-powerlog.sh` + `.service` | `/usr/local/bin/`, `/etc/systemd/system/` | **Debug logger, installed but not enabled.** Sleeps while idle; during playback samples power/underruns every second into RAM, writes to `/var/log/pi-amp-power.log` every 5 min, and immediately (with fsync) on a power dip or audio underrun. ~1% CPU. Enable: `sudo systemctl enable --now pi-amp-powerlog` |
 
 ## Volume design and the −4 dB cap
 

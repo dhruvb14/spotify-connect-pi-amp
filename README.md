@@ -108,11 +108,12 @@ sudo cat /var/log/pi-amp-power.log             # read the log
 sudo systemctl disable --now pi-amp-powerlog   # turn it off (flushes its buffer first)
 ```
 
-- **Every second** it checks the kernel's under-voltage alarm (`rpi_volt` hwmon) and the sound card state, using only shell built-ins, so it costs about 1% CPU on a Pi 1. Every 5 s it also reads the firmware flag (`vcgencmd get_throttled`), whose "has occurred" bits latch, so a dip between reads is still caught.
+- **It only monitors while music plays.** While idle it checks every 2 s whether the sound card is open (one file read, no disk writes, about 0.2% CPU). When playback starts it logs `PLAYBACK START`; 30 s after the card closes (librespot closes it on pause or stop) it logs a `PLAYBACK END` summary with duration, peak librespot CPU, underruns and the power flag, then goes back to sleep.
+- **During playback, every second** it checks the kernel's under-voltage alarm (`rpi_volt` hwmon) and the sound card state, using only shell built-ins, so it costs about 1% CPU on a Pi 1. Every 5 s it also reads the firmware flag (`vcgencmd get_throttled`), whose "has occurred" bits latch, so a dip between reads is still caught.
 - **Normal samples stay in RAM** and are appended to `/var/log/pi-amp-power.log` every 5 minutes, with a summary of peak librespot CPU and underruns.
 - **A power dip or an audio underrun (XRUN) is written and fsynced immediately**, so the evidence survives a brownout. After a brownout reboot the service starts again and logs a new `START` line with the boot time.
-- Settings are environment variables in the service: `FLUSH_SECS` (default 300), `SAMPLE_EVERY` (default 30 s between routine lines), `LOG`.
-- Limits: both detectors watch the Pi's 5 V rail behind the DigiAMP+'s regulator, not the 12–24 V input, and a hard brownout can lose up to 5 minutes of routine (non-event) lines.
+- Settings are environment variables in the service: `FLUSH_SECS` (default 300), `SAMPLE_EVERY` (default 30 s between routine lines), `IDLE_POLL` (default 2 s), `IDLE_GRACE` (default 30 s), `LOG`.
+- Limits: nothing is monitored while idle (power problems need load, so that's when they happen). Both detectors watch the Pi's 5 V rail behind the DigiAMP+'s regulator, not the 12–24 V input, and a hard brownout can lose up to 5 minutes of routine (non-event) lines.
 
 ### Troubleshooting
 
