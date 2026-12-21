@@ -6,6 +6,7 @@
 - Each detent is 1/32 of the range (`VOLUME_STEPS` in `pi-amp-spotify`). A short press mutes and unmutes; a long press (≥ 0.6 s) is play/pause.
 - The hardware control stays pinned at the cap, so 100% is still the cap.
 - New `build/patches/0001-control-socket.patch` gives librespot a local control socket (`/run/librespot/control`, commands `up`, `down`, `set N`, `playpause`). The commands go through Spirc, so the app is told about each change. `build-librespot-armv6.sh` applies the patch to a clean checkout on every build.
+- Audio output is now 32-bit (`AUDIO_FORMAT=S32`, was S16), so the software volume keeps full precision when turned down. CPU use is unchanged: librespot averaged 17% over 2 minutes of music, about 15% steady, with brief spikes at track changes. No underruns.
 - Fixed a false "no ALSA_0.9.0rc4" failure in the build's verify step: `readelf | grep -q` could hit SIGPIPE under `pipefail`.
 
 ## 2026-12-20: volume cap set per install, `pi-amp-volume` tool

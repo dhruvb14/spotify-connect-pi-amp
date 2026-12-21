@@ -10,7 +10,7 @@ Spotify Connect plays through the DigiAMP+ on a Raspberry Pi 1 B+. The knob is w
 
 | Part | State |
 | --- | --- |
-| Spotify Connect ("Pi Amp") | Working on the hardware, about 17% CPU at 160 kbps |
+| Spotify Connect ("Pi Amp") | Working on the hardware, about 15% CPU at 160 kbps with 32-bit output |
 | Amp output and auto-unmute | Working |
 | Volume knob | Wired and working: turns the Spotify volume (the app's slider follows), 0% CPU idle |
 | Front panel (encoder mount) | Printed, encoder fits |
@@ -99,7 +99,7 @@ Why not moOde: current moOde is 64-bit only. The last 32-bit release, 8.3.9, has
 
 | Piece | Role |
 | --- | --- |
-| `librespot.service` → `pi-amp-spotify` | Finds the amp card, pins the hardware volume cap, starts librespot (160 kbps, dither off, softvol) |
+| `librespot.service` → `pi-amp-spotify` | Finds the amp card, pins the hardware volume cap, starts librespot (160 kbps, 32-bit output, softvol) |
 | `pi-amp-onevent` | Called by librespot on player events; records the Spotify volume in RAM for the logger |
 | `pi-amp-volume` | Shows and sets the volume cap, and tests louder levels against the power detectors (made to be driven by a person or an AI) |
 | `pi-amp-knob.service` → `pi-amp-knob.py` | Turns the **Spotify Connect volume** (in sync with the app's slider): 1/32 of the range per detent, short press = mute/unmute, long press = play/pause |
@@ -177,6 +177,8 @@ The first workaround was `libalsa-versionfix.so` ([source](pi-amp-spotify/alsa-v
 The cap is set per install (`/etc/default/pi-amp`). On this build it is **−4 dB** (hardware `Digital` raw 199) on the 12 V 1.5 A supply. That was the loudest level in ramp tests with no under-voltage and no reboots; heavy bass distorts slightly there.
 
 - **Two volume stages:** the amp's hardware `Digital` control sits at the cap, and the Spotify slider is software volume below it (`--volume-ctrl log --volume-range 60`). The knob moves the Spotify volume, not the hardware control, through a small control socket we patch into librespot (`build/patches/0001-control-socket.patch`), so the knob and the app's slider are the same volume and stay in sync. 100% on either is the cap.
+- **Why 32-bit output:** librespot's software volume scales the samples itself. At 16-bit, turning it down loses about 1 bit of resolution per 6 dB. At 32-bit (`AUDIO_FORMAT=S32` in `pi-amp-spotify`, the default) it keeps the same precision as the amp chip's own volume. Measured on the Pi 1 B+, 2 minutes of music on 2026-12-21: librespot averaged 17% CPU, steady around 15% with brief spikes at track changes (61% for under 5 s while the next track loaded). No underruns, no under-voltage. That's the same as 16-bit.
+- **Why not let the amp do the volume (`--mixer alsa`):** librespot would then map 100% on the slider to the top of the chip's range (+24 dB), 28 dB above the cap, and it has no option to limit that. The amp's `Digital` control is digital too, so with 32-bit output there is little quality to gain.
 - **Raw scale:** 207 = 0 dB, 0.5 dB per step. `amixer` percentages are raw steps, not loudness: 69% is about −32 dB, so use raw numbers.
 - **Changing the cap:** `sudo pi-amp-volume set-cap -6` writes `/etc/default/pi-amp` (read by both services), applies it right away; no Spotify restart needed. Here −6 dB gives clean bass. Raise it only with a 19–24 V supply, which adds roughly 4–6 dB of clean headroom.
 - **What the detectors see:** `vcgencmd get_throttled` and the kernel `rpi_volt` alarm watch the Pi's 5 V rail behind the amp's regulator, not the 12 V input. An inline DC meter on the 12 V lead shows the real draw.

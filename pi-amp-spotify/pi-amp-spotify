@@ -21,12 +21,15 @@ amixer -q -c "$CARD" sset Digital "$MAX_RAW" && echo "Card $CARD: hardware Digit
 
 # Spotify volume for the power logger (RAM only); pi-amp-onevent updates it on changes.
 INITIAL_VOLUME=30
+# Output sample format. S32 keeps software volume as precise as the amp chip's own
+# (S16 loses ~1 bit per 6 dB turned down). The DigiAMP+ accepts S16, S24 and S32.
+AUDIO_FORMAT="${AUDIO_FORMAT:-S32}"
 VOLUME_STEPS="${VOLUME_STEPS:-32}"   # knob detents (and app volume-button presses) from 0 to 100%
 export PI_AMP_CONTROL_SOCKET="${PI_AMP_CONTROL_SOCKET:-/run/librespot/control}"   # knob -> Spotify volume
 [ -d /run/librespot ] && echo $(( INITIAL_VOLUME * 65535 / 100 )) > /run/librespot/volume
 
 exec /usr/local/lib/librespot/librespot --name "$NAME" --device-type speaker \
-  --backend alsa --device "plughw:$CARD,0" --format S16 --bitrate 160 --dither none \
+  --backend alsa --device "plughw:$CARD,0" --format "$AUDIO_FORMAT" --bitrate 160 --dither none \
   --mixer softvol --volume-ctrl log --volume-range 60 --initial-volume "$INITIAL_VOLUME" --volume-steps "$VOLUME_STEPS" \
   --onevent /usr/local/bin/pi-amp-onevent \
   --cache /var/cache/librespot --disable-audio-cache
