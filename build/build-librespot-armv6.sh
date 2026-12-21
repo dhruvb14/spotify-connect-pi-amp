@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds librespot 0.8.0 for ARMv6 (Raspberry Pi 1 / Zero v1) from source and puts
-# the binary at pi-amp-spotify/librespot, ready for ./package.sh.
+# the binary at pi-amp-spotify/librespot, ready for ./package.sh. Applies the
+# patches in build/patches/ (a local control socket for the volume knob).
 #
 # Runs on Linux (x86_64 or arm64; Debian/Ubuntu tested). On a Mac, or to avoid
 # installing toolchains, use build/build-in-docker.sh, which runs this script in
@@ -28,7 +29,9 @@ echo "rustc $(rustc --version | cut -d" " -f2), zig $(python3 -m ziglang version
 
 echo "=== 2. Source ($LIBRESPOT_REF) ==="
 [ -d librespot ] || git clone --depth 1 --branch "$LIBRESPOT_REF" https://github.com/librespot-org/librespot.git
-(cd librespot && cargo fetch)
+# Our small patches (build/patches/*.patch), applied to a clean checkout each run:
+#   0001-control-socket: lets the volume knob drive the Spotify Connect volume.
+(cd librespot && git checkout -q -- . && for p in "$REPO"/build/patches/*.patch; do echo "patch: $(basename "$p")"; git apply "$p"; done && cargo fetch)
 
 echo "=== 3. Link-only ALSA stub with correct symbol versions ==="
 # Cross-linking needs an ARM libasound. We generate an empty function for every snd_*
@@ -95,12 +98,15 @@ cargo zigbuild --release --target arm-unknown-linux-gnueabihf.2.31 \
 BIN="$WORK/librespot/target/arm-unknown-linux-gnueabihf/release/librespot"
 
 echo "=== 5. Verify ==="
-readelf -A "$BIN" | grep -E "CPU_arch:|THUMB_ISA|FP_arch" || true
-readelf -A "$BIN" | grep -q "Tag_CPU_arch: v6" || { echo "FAIL: not an ARMv6 binary"; exit 1; }
+# Read readelf output once: "readelf | grep -q" can fail under pipefail when grep
+# exits early and readelf gets SIGPIPE, even though the match was found.
+ATTRS=$(readelf -A "$BIN"); VERS=$(readelf -V "$BIN")
+grep -E "CPU_arch:|THUMB_ISA|FP_arch" <<<"$ATTRS" || true
+grep -q "Tag_CPU_arch: v6" <<<"$ATTRS" || { echo "FAIL: not an ARMv6 binary"; exit 1; }
 echo "Libraries:"; readelf -d "$BIN" | grep NEEDED
-echo "Newest glibc symbol (must be <= the Pi's glibc): $(readelf -V "$BIN" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
-echo "ALSA symbol versions recorded:"; readelf -V "$BIN" | grep -o 'ALSA_[0-9a-z.]*' | sort -u | tr '\n' ' '; echo
-readelf -V "$BIN" | grep -q 'ALSA_0.9.0rc4' \
+echo "Newest glibc symbol (must be <= the Pi's glibc): $(grep -o 'GLIBC_[0-9.]*' <<<"$VERS" | sort -uV | tail -1)"
+echo "ALSA symbol versions recorded:"; grep -o 'ALSA_[0-9a-z.]*' <<<"$VERS" | sort -u | tr '\n' ' '; echo
+grep -q 'ALSA_0.9.0rc4' <<<"$VERS" \
   || { echo "FAIL: binary has no ALSA_0.9.0rc4 version need; it would play silently"; exit 1; }
 
 install -m 755 "$BIN" "$REPO/pi-amp-spotify/librespot"

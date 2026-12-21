@@ -1,6 +1,6 @@
 # Pi Amp: Spotify Connect + volume knob on a Raspberry Pi 1 B+ with DigiAMP+
 
-Status as of 2026-12-20: **Spotify Connect is working and verified on the hardware.** The volume knob software is installed and tested idle; the knob itself is not wired yet.
+Status as of 2026-12-21: **Spotify Connect and the volume knob are working on the hardware.** The knob drives the Spotify Connect volume, and the app's slider follows it.
 
 ## Hardware
 
@@ -45,8 +45,8 @@ Then pick **Pi Amp** in the Spotify app. Check health with `~/pi-amp-spotify/sta
 | `alsa-versionfix.c` | not installed | Fallback LD_PRELOAD shim for older binaries, see "ALSA shim" below. Rebuilt from source at install if gcc exists |
 | `pi-amp-spotify` | `/usr/local/bin/` | Finds the DigiAMP+ card, pins the hardware volume cap, starts librespot |
 | `pi-amp-onevent` | `/usr/local/bin/` | librespot `--onevent` hook: writes the Spotify volume (0–65535) to `/run/librespot/volume` (RAM) for the logger |
-| `pi-amp-knob.py` | `/usr/local/bin/` | Knob daemon (libgpiod edge events) |
-| `librespot.service`, `pi-amp-knob.service` | `/etc/systemd/system/` | Services; both read `MAX_RAW` from `/etc/default/pi-amp` |
+| `pi-amp-knob.py` | `/usr/local/bin/` | Knob daemon (libgpiod edge events); sends Spotify volume commands to librespot's control socket |
+| `librespot.service`, `pi-amp-knob.service` | `/etc/systemd/system/` | Services; librespot reads `MAX_RAW` from `/etc/default/pi-amp` |
 | `/etc/default/pi-amp` | written by `install.sh` | The volume cap (`MAX_RAW`), asked for at install; change with `sudo pi-amp-volume set-cap DB` |
 | `pi-amp-volume` | `/usr/local/bin/` | Cap tool: `status`, `test DB`, `ramp`, `set-cap DB`, `guide`; `--json` for AI use. Tests hold a level while watching under-voltage, the throttled flag and XRUNs, and drop to the cap on any trip |
 | `status.sh` | (run in place) | Power, volume, playback, ALSA buffer sizes and service health |
@@ -56,7 +56,8 @@ Then pick **Pi Amp** in the Spotify app. Check health with `~/pi-amp-spotify/sta
 
 - The amp's hardware `Digital` control is **pinned at raw 199 (−4 dB)** when librespot starts. Raw scale: 207 = 0 dB, 0.5 dB per step.
 - librespot uses **software volume** (`--mixer softvol --volume-ctrl log --volume-range 60`) below that. Spotify's slider at 100% equals −4 dB and cannot go louder.
-- The knob turns the hardware `Digital` control in 3 dB steps and never goes above `MAX_RAW`. Pressing it mutes (sets 0) and pressing again restores. Knob and Spotify slider are separate stages, so they multiply and don't sync with each other.
+- The knob controls the **Spotify Connect volume**, the same value as the app's slider, so turning the knob moves the slider in the app and the reverse. Each detent is one volume step (`VOLUME_STEPS=32` in `pi-amp-spotify`, so 32 detents from 0 to 100%; about 1.9 dB each on the 60 dB log curve). A short press mutes (Spotify volume 0) and a second press, or a turn, restores. A long press (≥ 0.6 s) is play/pause. The knob does nothing while no phone or computer is connected to Pi Amp.
+- How: librespot 0.8.0 has no outside control interface, so `build/patches/0001-control-socket.patch` adds a Unix datagram socket (`PI_AMP_CONTROL_SOCKET`, here `/run/librespot/control`). The knob sends `up`, `down`, `set N` or `playpause`, and librespot handles them through Spirc, the same path as the app's own commands, which pushes the change back to the app. The hardware `Digital` control stays pinned at the cap, so 100% can never go louder than the cap.
 - Why −4 dB: on the 12 V 1.5 A supply, ramp tests went from −35 dB up to −4 dB with no under-voltage and no reboot. At −4 dB heavy bass distorts slightly (at 12 V the amp runs out of output voltage on bass peaks), which was judged acceptable; speakers are rated 50 W+ RMS each. Drop to raw 195 (−6 dB) for clean bass. A 19–24 V supply raises the clipping point by roughly 4–6 dB. To change the cap: `sudo pi-amp-volume set-cap DB` (or edit `/etc/default/pi-amp` and restart both services). Only raise it with a stronger supply (planned: 24 V 2.5 A, measure ≤ 24.5 V unloaded first, or 19 V 3 A).
 - Note: `amixer` percentages on this chip are raw steps, not loudness. 69% is −32 dB, 10% is about −93 dB (silent). Use raw numbers.
 

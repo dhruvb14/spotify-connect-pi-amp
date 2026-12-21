@@ -240,7 +240,6 @@ def cmd_set_cap(args):
     raw = db_to_raw(args.db); old = cap_raw()
     write_cap(raw)
     set_digital(raw)   # the launcher pins Digital at the cap; do the same now, no librespot restart needed
-    subprocess.run(["systemctl", "try-restart", "pi-amp-knob"])   # knob re-reads the cap
     log_marker(f"cap changed {raw_to_db(old):+.1f}dB -> {raw_to_db(raw):+.1f}dB")
     out(args, {"cap_raw": raw, "cap_db": raw_to_db(raw), "previous_cap_db": raw_to_db(old)},
         f"Cap set to {raw_to_db(raw):+.1f} dB (raw {raw}), was {raw_to_db(old):+.1f} dB. Saved in {CONF}.")

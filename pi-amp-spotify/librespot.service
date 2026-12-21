@@ -20,6 +20,8 @@ Environment="RUST_LOG=libmdns=error,librespot=info"
 # /run/librespot (tmpfs): current Spotify volume, read by pi-amp-powerlog.
 RuntimeDirectory=librespot
 RuntimeDirectoryMode=0755
+# Group-writable files, so members of "audio" (the knob, user pi) can use /run/librespot/control.
+UMask=0002
 ExecStart=/usr/local/bin/pi-amp-spotify
 Restart=always
 RestartSec=5

@@ -1,0 +1,85 @@
+pi-amp: local control socket for the hardware volume knob.
+
+librespot has no outside control interface in 0.8.0 (no MPRIS). This adds a
+Unix datagram socket, enabled by PI_AMP_CONTROL_SOCKET=<path>. Each datagram is
+one command: "up", "down", "set <0-65535>" or "playpause". They go through
+Spirc, the same path as the Spotify app's own volume changes, so the app's
+slider follows the knob. Applied by build/build-librespot-armv6.sh.
+
+diff --git a/Cargo.toml b/Cargo.toml
+index c892625..bad0750 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -179,6 +179,7 @@ tokio = { version = "1", features = [
+     "signal",
+     "sync",
+     "process",
++    "net",
+ ] }
+ url = "2.2"
+ 
+diff --git a/src/main.rs b/src/main.rs
+index fb85803..924ba6b 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -2005,8 +2005,60 @@ async fn main() {
+         }
+     }
+ 
++    // pi-amp patch: local control socket, so a hardware volume knob can drive the
++    // Spotify Connect volume and the Spotify app stays in sync. One command per
++    // datagram: "up", "down", "set <0-65535>", "playpause". Enabled by setting
++    // PI_AMP_CONTROL_SOCKET to a path. Commands go through Spirc like the app's own.
++    let control = match env::var("PI_AMP_CONTROL_SOCKET") {
++        Ok(path) if !path.is_empty() => {
++            let _ = std::fs::remove_file(&path);
++            match tokio::net::UnixDatagram::bind(&path) {
++                Ok(sock) => {
++                    info!("Control socket at {path}");
++                    Some(sock)
++                }
++                Err(e) => {
++                    error!("could not bind control socket {path}: {e}");
++                    None
++                }
++            }
++        }
++        _ => None,
++    };
++
+     loop {
+         tokio::select! {
++            msg = async {
++                let mut b = [0u8; 64];
++                match control.as_ref() {
++                    Some(sock) => sock
++                        .recv(&mut b)
++                        .await
++                        .map(|n| String::from_utf8_lossy(&b[..n]).trim().to_string()),
++                    None => std::future::pending().await,
++                }
++            }, if control.is_some() => {
++                match (msg, spirc.as_ref()) {
++                    (Ok(cmd), Some(spirc)) => {
++                        let mut it = cmd.split_whitespace();
++                        let res = match (it.next(), it.next().and_then(|v| v.parse::<u16>().ok())) {
++                            (Some("up"), _) => spirc.volume_up(),
++                            (Some("down"), _) => spirc.volume_down(),
++                            (Some("set"), Some(v)) => spirc.set_volume(v),
++                            (Some("playpause"), _) => spirc.play_pause(),
++                            _ => {
++                                warn!("control: unknown command {cmd:?}");
++                                Ok(())
++                            }
++                        };
++                        if let Err(e) = res {
++                            warn!("control: {cmd}: {e}");
++                        }
++                    }
++                    (Ok(_), None) => debug!("control: no Spotify Connect session yet"),
++                    (Err(e), _) => warn!("control socket: {e}"),
++                }
++            },
+             credentials = async {
+                 match discovery.as_mut() {
+                     Some(d) => d.next().await,

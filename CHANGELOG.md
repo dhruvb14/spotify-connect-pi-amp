@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21: knob controls the Spotify volume, in sync with the app
+
+- The knob now turns the Spotify Connect volume, the same value as the app's slider. Before, it turned the amp's hardware control, and that was capped by wherever the Spotify slider sat.
+- Each detent is 1/32 of the range (`VOLUME_STEPS` in `pi-amp-spotify`). A short press mutes and unmutes; a long press (≥ 0.6 s) is play/pause.
+- The hardware control stays pinned at the cap, so 100% is still the cap.
+- New `build/patches/0001-control-socket.patch` gives librespot a local control socket (`/run/librespot/control`, commands `up`, `down`, `set N`, `playpause`). The commands go through Spirc, so the app is told about each change. `build-librespot-armv6.sh` applies the patch to a clean checkout on every build.
+- Fixed a false "no ALSA_0.9.0rc4" failure in the build's verify step: `readelf | grep -q` could hit SIGPIPE under `pipefail`.
+
 ## 2026-12-20: volume cap set per install, `pi-amp-volume` tool
 
 - `install.sh` asks for the volume cap in dB (default −4; `MAX_DB=-4 ./install.sh` skips the question) and saves it in `/etc/default/pi-amp`. Both services read it from there, so the cap is no longer copied into two unit files.

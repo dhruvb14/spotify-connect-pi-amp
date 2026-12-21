@@ -6,17 +6,23 @@
 # Here the process sleeps in the kernel until an edge arrives, and the kernel
 # queues timestamped edges, so fast spins are not lost on the slow CPU.
 #
-# Works on the amp's hardware "Digital" control, never above MAX_RAW (from
-# /etc/default/pi-amp via the service, shared with pi-amp-spotify). Spotify's slider is a separate software stage
-# below this, so the two multiply rather than sync.
-import os, re, subprocess, sys
+# Drives the Spotify Connect volume, the same volume as the slider in the Spotify
+# app, so the two stay in sync: the knob moves the app's slider and vice versa.
+# It sends commands to librespot's control socket (our build/patches/0001 patch):
+# "up"/"down" per detent (step = 1/VOLUME_STEPS of the range, set in
+# pi-amp-spotify), "set N" for mute/unmute, "playpause" on a long press.
+# The hardware cap is separate: pi-amp-spotify pins the amp's Digital control at
+# MAX_RAW, so 100% in Spotify (or on the knob) is the cap and never louder.
+# Commands are ignored while no phone/computer is connected to "Pi Amp".
+import os, socket, sys
 from datetime import timedelta
 
 CLK, DT, SW = 23, 24, 25   # GPIO numbers (header pins 16, 18, 22); swap CLK/DT if backwards
-STEP = 6                   # raw steps per detent; 0.5 dB each, so 3 dB
-MAX_RAW = int(os.environ.get("MAX_RAW", "199"))   # 207 = 0 dB; 199 = -4 dB
+CONTROL = os.environ.get("PI_AMP_CONTROL_SOCKET", "/run/librespot/control")
+VOLFILE = "/run/librespot/volume"   # current Spotify volume 0-65535, kept by pi-amp-onevent
 CHIP = "/dev/gpiochip0"
 PRESS_GAP_NS = 250_000_000  # ignore button bounces within 250 ms
+LONG_PRESS_NS = 600_000_000 # held this long = play/pause instead of mute
 
 
 class Quadrature:
@@ -41,31 +47,30 @@ class Quadrature:
         return 0
 
 
-def find_card():
-    out = subprocess.run(["aplay", "-l"], capture_output=True, text=True).stdout
-    m = re.search(r"^card (\d+):.*(digiamp|iqaudio|pcm512|tas5756)", out, re.I | re.M)
-    return m.group(1) if m else "0"
+def spotify_volume():
+    try:
+        with open(VOLFILE) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
 
 
 def main():
     import gpiod
     from gpiod.line import Bias, Direction, Edge, Value
 
-    card = find_card()
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 
-    def amixer(raw):
-        subprocess.run(["amixer", "-q", "-c", card, "sset", "Digital", str(raw)])
-
-    def current():
-        out = subprocess.run(["amixer", "-c", card, "sget", "Digital"],
-                             capture_output=True, text=True).stdout
-        m = re.search(r"Playback (\d+) \[", out)
-        return int(m.group(1)) if m else MAX_RAW // 2
+    def send(cmd):
+        try:
+            sock.sendto(cmd.encode(), CONTROL)
+        except OSError as e:          # librespot restarting, or not running
+            print(f"control socket: {e}", flush=True)
 
     enc = gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_UP,
                              edge_detection=Edge.BOTH)
     btn = gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_UP,
-                             edge_detection=Edge.FALLING,
+                             edge_detection=Edge.BOTH,
                              debounce_period=timedelta(milliseconds=5))
     req = gpiod.request_lines(CHIP, consumer="pi-amp-knob",
                               config={(CLK, DT): enc, SW: btn})
@@ -73,31 +78,40 @@ def main():
     v = req.get_values([CLK, DT])
     level = {CLK: int(v[0] == Value.ACTIVE), DT: int(v[1] == Value.ACTIVE)}
     quad = Quadrature(level[CLK], level[DT])
-    saved = None          # volume before mute, or None when not muted
+    saved = None          # Spotify volume before mute, or None when not muted
+    down_at = None        # timestamp of the current button press
     last_press = 0
-    print(f"Knob ready on card {card}, max raw {MAX_RAW}", flush=True)
+    print(f"Knob ready, controlling Spotify volume via {CONTROL}", flush=True)
 
     while True:
         req.wait_edge_events()            # blocks in the kernel; no polling
-        steps, pressed = 0, False
+        steps, short, long_ = 0, False, False
         for ev in req.read_edge_events():
             rising = ev.event_type == ev.Type.RISING_EDGE
             if ev.line_offset == SW:
-                if ev.timestamp_ns - last_press > PRESS_GAP_NS:
-                    pressed = True
-                    last_press = ev.timestamp_ns
+                if not rising:            # pressed (pull-up: falls)
+                    if ev.timestamp_ns - last_press > PRESS_GAP_NS:
+                        down_at = last_press = ev.timestamp_ns
+                elif down_at is not None:  # released
+                    if ev.timestamp_ns - down_at >= LONG_PRESS_NS: long_ = True
+                    else: short = True
+                    down_at = None
             else:
                 level[ev.line_offset] = int(rising)
                 steps += quad.update(level[CLK], level[DT])
 
-        if pressed:
+        if long_:
+            send("playpause")
+        if short:
             if saved is None:
-                saved = current(); amixer(0)
+                saved = spotify_volume(); send("set 0")
             else:
-                amixer(min(saved, MAX_RAW)); saved = None
+                send(f"set {saved or 19660}"); saved = None
         if steps:
-            saved = None                  # turning the knob cancels mute
-            amixer(max(0, min(current() + steps * STEP, MAX_RAW)))
+            if saved is not None:         # turning the knob unmutes from the saved level
+                send(f"set {saved}"); saved = None
+            for _ in range(abs(steps)):
+                send("up" if steps > 0 else "down")
 
 
 if __name__ == "__main__":
