@@ -4,7 +4,7 @@
 
 - `install.sh` turns on automatic updates (`unattended-upgrades`, skip with `AUTO_UPDATE=0`).
   - `52pi-amp-auto-upgrades` matches the Raspbian and Raspberry Pi Foundation origins. The stock setup only matches Debian's security origin, which Raspbian (the ARMv6 build of Raspberry Pi OS) doesn't use.
-  - Updates install daily with no automatic reboot.
+  - Updates install daily at 03:00–03:30. When one needs it (for example a new kernel), the Pi reboots at 04:00 the same night (`apt-daily-upgrade-pi-amp.conf` moves the upgrade timer from 06:00).
 - The power log is capped by logrotate: it rotates at 10 MB and keeps 9 compressed old files.
 
 ## 2026-12-21: knob controls the Spotify volume, in sync with the app

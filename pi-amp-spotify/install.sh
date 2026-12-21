@@ -24,7 +24,9 @@ echo "=== Automatic updates (AUTO_UPDATE=0 ./install.sh to skip) ==="
 if [ "${AUTO_UPDATE:-1}" = 1 ]; then
   sudo apt-get install -y -qq unattended-upgrades
   sudo install -m 644 52pi-amp-auto-upgrades /etc/apt/apt.conf.d/52pi-amp-auto-upgrades
-  echo "Daily automatic updates from the Raspbian and Raspberry Pi repositories (no automatic reboot)"
+  sudo install -D -m 644 apt-daily-upgrade-pi-amp.conf /etc/systemd/system/apt-daily-upgrade.timer.d/pi-amp.conf
+  echo "Updates install daily 03:00-03:30 from the Raspbian and Raspberry Pi repositories; reboots at 04:00 only if one needs it"
+  echo "Time zone: $(timedatectl show -p Timezone --value) (change: sudo timedatectl set-timezone Area/City), clock synced: $(timedatectl show -p NTPSynchronized --value)"
 fi
 echo "=== Volume cap ==="
 # Loudest level the amp may reach (hardware Digital, 0 dB = raw 207, 0.5 dB/step).

@@ -11,5 +11,10 @@ Unattended-Upgrade::Origins-Pattern {
   "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation";
 };
 Unattended-Upgrade::Remove-Unused-Dependencies "true";
-// Kernel and firmware updates take effect at the next reboot; no automatic reboot.
-Unattended-Upgrade::Automatic-Reboot "false";
+// Reboot at 04:00 local time, only when an update needs it (a package set
+// /var/run/reboot-required, e.g. a new kernel). The upgrade itself runs 03:00-03:30
+// (apt-daily-upgrade-pi-amp.conf), so the reboot comes the same night. It reboots
+// even if someone is logged in, and stops any music playing at 04:00.
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";
