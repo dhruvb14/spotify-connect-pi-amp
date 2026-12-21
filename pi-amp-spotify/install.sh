@@ -20,6 +20,12 @@ sudo install -D -m 755 librespot /usr/local/lib/librespot/librespot
 sudo install -m 755 pi-amp-spotify pi-amp-onevent /usr/local/bin/
 sudo install -d -o librespot -g audio /var/cache/librespot
 /usr/local/lib/librespot/librespot --version
+echo "=== Automatic updates (AUTO_UPDATE=0 ./install.sh to skip) ==="
+if [ "${AUTO_UPDATE:-1}" = 1 ]; then
+  sudo apt-get install -y -qq unattended-upgrades
+  sudo install -m 644 52pi-amp-auto-upgrades /etc/apt/apt.conf.d/52pi-amp-auto-upgrades
+  echo "Daily automatic updates from the Raspbian and Raspberry Pi repositories (no automatic reboot)"
+fi
 echo "=== Volume cap ==="
 # Loudest level the amp may reach (hardware Digital, 0 dB = raw 207, 0.5 dB/step).
 # MAX_DB=-4 ./install.sh skips the question. Find your own with: pi-amp-volume guide
@@ -46,6 +52,7 @@ sudo install -m 644 librespot.service pi-amp-knob.service /etc/systemd/system/
 echo "=== Debug power logger (installed, not enabled: sudo systemctl enable --now pi-amp-powerlog) ==="
 sudo install -m 755 pi-amp-powerlog.sh /usr/local/bin/pi-amp-powerlog.sh
 sudo install -m 644 pi-amp-powerlog.service /etc/systemd/system/
+sudo install -m 644 pi-amp-powerlog.logrotate /etc/logrotate.d/pi-amp-powerlog   # cap: 10 MB x 10 files
 # Only logs while music plays. LOG_MODE=live|buffered skips the question.
 if [ -z "$LOG_MODE" ]; then
   LOG_MODE=live

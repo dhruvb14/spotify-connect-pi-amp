@@ -93,6 +93,8 @@ Why not moOde: current moOde is 64-bit only. The last 32-bit release, 8.3.9, has
 - **Volume cap in dB** (default −4, saved in `/etc/default/pi-amp`). Your supply and speakers decide what's safe; with a weak or unknown supply start low (−10) and raise it later with `pi-amp-volume` (see [Finding your volume cap](#finding-your-volume-cap)).
 - **Logger write mode**: `live` or `buffered` (see the logger section).
 
+It also turns on **automatic updates** (`unattended-upgrades`; skip with `AUTO_UPDATE=0`). Raspberry Pi OS 32-bit for the Pi 1 is "Raspbian", a rebuild of Debian for ARMv6. Its updates come from `raspbian.raspberrypi.com` and `archive.raspberrypi.com` and are actively published (both had updates within the last two days on 2026-12-21). Raspbian has no separate security suite: Debian's security fixes are rebuilt into the normal `trixie` suite. The stock unattended-upgrades setup only matches Debian's own security origin, which never matches here, so `52pi-amp-auto-upgrades` names the two Raspbian origins. Updates install daily with no automatic reboot, so kernel and firmware updates take effect at the next reboot.
+
 `./uninstall.sh` reverses it.
 
 ### What runs
@@ -130,6 +132,7 @@ sudo systemctl disable --now pi-amp-powerlog   # turn it off (flushes its buffer
   PLAYBACK END after 9s: peak cpu 83%, peak librespot 3%, peak spotify_volume 68%, digital=199(-4.0dB), xruns 0, throttled=0x0
   ```
 - Other settings (environment variables in the service): `IDLE_POLL` (default 2 s), `IDLE_GRACE` (default 30 s), `LOG`; in buffered mode also `SAMPLE_EVERY` (default 30 s) and `FLUSH_SECS` (default 300 s).
+- **Size cap:** `/etc/logrotate.d/pi-amp-powerlog` rotates the log at 10 MB and keeps 9 compressed old files (`pi-amp-power.log.1.gz` …), so it can never fill the card: well under 100 MB in the worst case. Read old files with `zcat`.
 - Limits: nothing is monitored while idle (power problems need load, so that's when they happen). Both detectors watch the Pi's 5 V rail behind the DigiAMP+'s regulator, not the 12–24 V input.
 
 ### Troubleshooting

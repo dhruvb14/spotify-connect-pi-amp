@@ -1,0 +1,15 @@
+// pi-amp: automatic updates for Raspberry Pi OS 32-bit ("Raspbian", needed for the
+// ARMv6 Pi 1). Raspbian has no separate -security suite: Debian's security fixes are
+// rebuilt into the normal trixie suite. Stock unattended-upgrades only matches
+// "origin=Debian ... Debian-Security", which never matches here, so name both
+// repositories this OS uses. Installed to /etc/apt/apt.conf.d/ by install.sh.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+Unattended-Upgrade::Origins-Pattern {
+  "origin=Raspbian,codename=${distro_codename},label=Raspbian";
+  "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation";
+};
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+// Kernel and firmware updates take effect at the next reboot; no automatic reboot.
+Unattended-Upgrade::Automatic-Reboot "false";

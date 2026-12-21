@@ -1,0 +1,13 @@
+# Caps /var/log/pi-amp-power.log: rotate at 10 MB, keep 9 old files compressed.
+# Worst case on disk is well under 100 MB (10 MB live + 9 rotated, each ~1-2 MB
+# compressed). logrotate.timer checks daily; live mode writes ~0.3 MB per hour of
+# playback. The logger appends with ">>" on every write, so after a rename the next
+# write simply creates a fresh file: no copytruncate needed.
+/var/log/pi-amp-power.log {
+    size 10M
+    rotate 9
+    compress
+    missingok
+    notifempty
+    create 0644 root root
+}
