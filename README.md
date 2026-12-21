@@ -125,9 +125,9 @@ sudo systemctl disable --now pi-amp-powerlog   # turn it off (flushes its buffer
 - **Where the Spotify volume comes from:** librespot runs `pi-amp-onevent` on player events, which writes the slider value to `/run/librespot/volume` (RAM). Spotify volume is what sets loudness, because the hardware `Digital` control stays pinned at the cap.
 - Example lines:
   ```
-  PLAYBACK START cpu=0% librespot=0% spotify=30% digital=199(-4.0dB) temp=35C load=0.83 pcm=RUNNING throttled=0x0 alarm=0
-  ok cpu=24% librespot=17% spotify=68% digital=199(-4.0dB) temp=35C load=0.85 pcm=RUNNING throttled=0x0 alarm=0
-  PLAYBACK END after 9s: peak cpu 83%, peak librespot 3%, peak spotify vol 68%, digital=199(-4.0dB), xruns 0, throttled=0x0
+  PLAYBACK START cpu=0% librespot=0% spotify_volume=30% digital=199(-4.0dB) temp=35C load=0.83 pcm=RUNNING throttled=0x0 alarm=0
+  ok cpu=24% librespot=17% spotify_volume=68% digital=199(-4.0dB) temp=35C load=0.85 pcm=RUNNING throttled=0x0 alarm=0
+  PLAYBACK END after 9s: peak cpu 83%, peak librespot 3%, peak spotify_volume 68%, digital=199(-4.0dB), xruns 0, throttled=0x0
   ```
 - Other settings (environment variables in the service): `IDLE_POLL` (default 2 s), `IDLE_GRACE` (default 30 s), `LOG`; in buffered mode also `SAMPLE_EVERY` (default 30 s) and `FLUSH_SECS` (default 300 s).
 - Limits: nothing is monitored while idle (power problems need load, so that's when they happen). Both detectors watch the Pi's 5 V rail behind the DigiAMP+'s regulator, not the 12–24 V input.

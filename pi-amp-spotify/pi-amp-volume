@@ -114,7 +114,7 @@ def cmd_status(args):
             "hard_max_db": HARD_MAX_DB, "recent_log_events": recent_events()}
     text = f"cap        {cap} raw = {raw_to_db(cap):+.1f} dB   (hard limit {HARD_MAX_DB:+.1f} dB)\n"
     text += f"digital    {d} raw = {raw_to_db(d):+.1f} dB\n" if d is not None else "digital    ?\n"
-    text += (f"playback   {data['pcm']}   spotify volume {data['spotify_volume_pct']}%\n"
+    text += (f"playback   {data['pcm']}   spotify_volume {data['spotify_volume_pct']}%\n"
              f"power      throttled={data['throttled']} undervolt_alarm={data['undervolt_alarm']} temp={data['temp_c']}C\n"
              f"logger     {data['logger'] or 'off (sudo systemctl enable --now pi-amp-powerlog)'}\n"
              "recent log events:\n  " + "\n  ".join(data["recent_log_events"] or ["(none)"]))
@@ -130,7 +130,7 @@ def run_level(db, hold, cap):
     res = {"level_db": raw_to_db(raw), "raw": raw, "hold_s": hold, "spotify_volume_pct": spotify_pct(),
            "throttled_before": hex(t0) if t0 is not None else None, "result": "pass", "reason": None,
            "peak_cpu_pct": 0, "xruns": 0}
-    log_marker(f"{raw_to_db(raw):+.1f}dB raw={raw} hold={hold}s spotify={res['spotify_volume_pct']}% start")
+    log_marker(f"{raw_to_db(raw):+.1f}dB raw={raw} hold={hold}s spotify_volume={res['spotify_volume_pct']}% start")
     set_digital(raw)
     start = time.time(); last_thr = 0.0; prev_state = pcm_state()
     try:

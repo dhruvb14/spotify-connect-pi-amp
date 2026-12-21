@@ -57,7 +57,7 @@ digital() {  # hardware Digital: DIG=raw, DIGDB=dB (207 = 0 dB, 0.5 dB per step)
   DIGDB="$s$((t/10)).$((t%10))dB"
 }
 spotify_vol() { SPV="?"; local v; [ -r "$VOLFILE" ] && read -r v < "$VOLFILE" && [[ $v =~ ^[0-9]+$ ]] && SPV=$(( (v*100+32767)/65535 )); }
-vol() { VOL="spotify=${SPV}% digital=$DIG($DIGDB)"; }   # sets VOL (no subshell)
+vol() { VOL="spotify_volume=${SPV}% digital=$DIG($DIGDB)"; }   # sets VOL (no subshell)
 
 # --- CPU (deltas between calls; jiffies) ----------------------------------
 sys_prev_tot=0; sys_prev_idle=0; ls_prev=0; L=""
@@ -100,7 +100,7 @@ start_session() {
 
 end_session() {
   throttled
-  log "PLAYBACK END after $(( last_play - sess_start + IDLE_POLL ))s: peak cpu ${max_cpu}%, peak librespot ${max_lcpu}%, peak spotify vol ${max_spv}%, digital=$DIG($DIGDB), xruns $xruns, throttled=$T"
+  log "PLAYBACK END after $(( last_play - sess_start + IDLE_POLL ))s: peak cpu ${max_cpu}%, peak librespot ${max_lcpu}%, peak spotify_volume ${max_spv}%, digital=$DIG($DIGDB), xruns $xruns, throttled=$T"
   flush sync; active=0
 }
 
