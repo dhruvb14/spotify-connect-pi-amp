@@ -16,6 +16,9 @@ Environment="RUST_LOG=libmdns=error,librespot=info"
 # Only for a librespot binary built with an unversioned ALSA stub (older builds; silent
 # playback). Binaries from build/ don't need it. See alsa-versionfix.c to enable.
 #Environment="LD_PRELOAD=/usr/local/lib/librespot/libalsa-versionfix.so"
+# /run/librespot (tmpfs): current Spotify volume, read by pi-amp-powerlog.
+RuntimeDirectory=librespot
+RuntimeDirectoryMode=0755
 ExecStart=/usr/local/bin/pi-amp-spotify
 Restart=always
 RestartSec=5

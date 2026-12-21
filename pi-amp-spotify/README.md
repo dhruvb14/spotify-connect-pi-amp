@@ -44,10 +44,11 @@ Then pick **Pi Amp** in the Spotify app. Check health with `~/pi-amp-spotify/sta
 | `librespot` | `/usr/local/lib/librespot/` | librespot 0.8.0 cross-built for ARMv6 (see "How the librespot binary was built") |
 | `alsa-versionfix.c` | not installed | Fallback LD_PRELOAD shim for older binaries, see "ALSA shim" below. Rebuilt from source at install if gcc exists |
 | `pi-amp-spotify` | `/usr/local/bin/` | Finds the DigiAMP+ card, pins the hardware volume cap, starts librespot |
+| `pi-amp-onevent` | `/usr/local/bin/` | librespot `--onevent` hook: writes the Spotify volume (0–65535) to `/run/librespot/volume` (RAM) for the logger |
 | `pi-amp-knob.py` | `/usr/local/bin/` | Knob daemon (libgpiod edge events) |
 | `librespot.service`, `pi-amp-knob.service` | `/etc/systemd/system/` | Services; `MAX_RAW` is set here |
 | `status.sh` | (run in place) | Power, volume, playback, ALSA buffer sizes and service health |
-| `pi-amp-powerlog.sh` + `.service` | `/usr/local/bin/`, `/etc/systemd/system/` | **Debug logger, installed but not enabled.** Sleeps while idle; during playback samples power/underruns every second into RAM, writes to `/var/log/pi-amp-power.log` every 5 min, and immediately (with fsync) on a power dip or audio underrun. ~1% CPU. Enable: `sudo systemctl enable --now pi-amp-powerlog` |
+| `pi-amp-powerlog.sh` + `.service` | `/usr/local/bin/`, `/etc/systemd/system/` | **Debug logger, installed but not enabled.** Sleeps while idle; during playback samples power, underruns, CPU (system + librespot) and volume (Spotify + hardware) every second. `install.sh` asks for the write mode: `live` (a line every second, written every second) or `buffered` (a line every 30 s, written every 5 min); saved in `pi-amp-powerlog.service.d/mode.conf`. Dips and underruns are always written and fsynced at once with full CPU/volume context. ~1–2% CPU while playing. Enable: `sudo systemctl enable --now pi-amp-powerlog` |
 
 ## Volume design and the −4 dB cap
 

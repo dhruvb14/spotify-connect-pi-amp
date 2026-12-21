@@ -22,6 +22,7 @@ Spotify Connect plays through the DigiAMP+ on a Raspberry Pi 1 B+. The knob soft
 | Path | Contents |
 | --- | --- |
 | `README.md` | This overview |
+| `CHANGELOG.md` | Dated list of changes |
 | `pi-amp-spotify/` | What gets installed on the Pi: install/uninstall scripts, services, launcher, knob daemon, power logger, and the source of a fallback ALSA shim. Its [README](pi-amp-spotify/README.md) is the detailed technical record |
 | `build/` | Builds librespot for ARMv6 from source: `build-in-docker.sh` (any OS with Docker), `build-librespot-armv6.sh` (Linux), and the ALSA symbol-version map |
 | `package.sh` | Bundles `pi-amp-spotify/` plus your built binary into `dist/pi-amp-spotify.tar.gz` |
@@ -94,6 +95,7 @@ Why not moOde: current moOde is 64-bit only. The last 32-bit release, 8.3.9, has
 | Piece | Role |
 | --- | --- |
 | `librespot.service` → `pi-amp-spotify` | Finds the amp card, pins the hardware volume cap, starts librespot (160 kbps, dither off, softvol) |
+| `pi-amp-onevent` | Called by librespot on player events; records the Spotify volume in RAM for the logger |
 | `pi-amp-knob.service` → `pi-amp-knob.py` | Turns the amp's `Digital` control in 3 dB steps, press to mute, never above the cap |
 | `pi-amp-powerlog.service` → `pi-amp-powerlog.sh` (installed, off) | SD-friendly power and underrun logger for debugging; see below |
 | `status.sh` | One-shot health check |
@@ -108,12 +110,21 @@ sudo cat /var/log/pi-amp-power.log             # read the log
 sudo systemctl disable --now pi-amp-powerlog   # turn it off (flushes its buffer first)
 ```
 
-- **It only monitors while music plays.** While idle it checks every 2 s whether the sound card is open (one file read, no disk writes, about 0.2% CPU). When playback starts it logs `PLAYBACK START`; 30 s after the card closes (librespot closes it on pause or stop) it logs a `PLAYBACK END` summary with duration, peak librespot CPU, underruns and the power flag, then goes back to sleep.
-- **During playback, every second** it checks the kernel's under-voltage alarm (`rpi_volt` hwmon) and the sound card state, using only shell built-ins, so it costs about 1% CPU on a Pi 1. Every 5 s it also reads the firmware flag (`vcgencmd get_throttled`), whose "has occurred" bits latch, so a dip between reads is still caught.
-- **Normal samples stay in RAM** and are appended to `/var/log/pi-amp-power.log` every 5 minutes, with a summary of peak librespot CPU and underruns.
-- **A power dip or an audio underrun (XRUN) is written and fsynced immediately**, so the evidence survives a brownout. After a brownout reboot the service starts again and logs a new `START` line with the boot time.
-- Settings are environment variables in the service: `FLUSH_SECS` (default 300), `SAMPLE_EVERY` (default 30 s between routine lines), `IDLE_POLL` (default 2 s), `IDLE_GRACE` (default 30 s), `LOG`.
-- Limits: nothing is monitored while idle (power problems need load, so that's when they happen). Both detectors watch the Pi's 5 V rail behind the DigiAMP+'s regulator, not the 12–24 V input, and a hard brownout can lose up to 5 minutes of routine (non-event) lines.
+- **It only monitors while music plays.** While idle it checks every 2 s whether the sound card is open (one file read, no disk writes, about 0.2% CPU). When playback starts it logs `PLAYBACK START`; 30 s after the card closes (librespot closes it on pause or stop) it logs a `PLAYBACK END` summary with duration, peak CPU (system and librespot), peak Spotify volume, the hardware volume, underruns and the power flag, then goes back to sleep.
+- **During playback it samples every second:** the kernel's under-voltage alarm (`rpi_volt` hwmon), the sound card state, CPU use (whole system and librespot), temperature, load and the Spotify volume, all with shell built-ins (no extra processes), about 1–2% CPU on a Pi 1. Every 5 s it also reads the firmware flag (`vcgencmd get_throttled`, whose "has occurred" bits latch, so a dip between reads is still caught) and the amp's hardware `Digital` volume.
+- **Two write modes, chosen when you run `install.sh`** (it asks; set `LOG_MODE=live` or `LOG_MODE=buffered` beforehand to skip the question). The choice is saved in `/etc/systemd/system/pi-amp-powerlog.service.d/mode.conf`; edit it and `sudo systemctl restart pi-amp-powerlog` to switch.
+  - `live` (default): one line per second, appended every second. About 0.3 MB per hour of playback, which is nothing for a box that plays a few hours a month.
+  - `buffered`: one line every 30 s, kept in RAM and appended every 5 minutes. A hard brownout can lose up to 5 minutes of routine lines.
+- **Every event carries its context.** A power dip, an audio underrun (XRUN), an alarm clearing, and session start and end are written and fsynced at once in both modes, each with system and librespot CPU, Spotify volume, hardware volume, temperature, load and sound card state, so you can tell whether volume or CPU load caused it. After a brownout reboot the service starts again and logs a new `START` line with the boot time.
+- **Where the Spotify volume comes from:** librespot runs `pi-amp-onevent` on player events, which writes the slider value to `/run/librespot/volume` (RAM). Spotify volume is what sets loudness, because the hardware `Digital` control stays pinned at the cap.
+- Example lines:
+  ```
+  PLAYBACK START cpu=0% librespot=0% spotify=30% digital=199(-4.0dB) temp=35C load=0.83 pcm=RUNNING throttled=0x0 alarm=0
+  ok cpu=24% librespot=17% spotify=68% digital=199(-4.0dB) temp=35C load=0.85 pcm=RUNNING throttled=0x0 alarm=0
+  PLAYBACK END after 9s: peak cpu 83%, peak librespot 3%, peak spotify vol 68%, digital=199(-4.0dB), xruns 0, throttled=0x0
+  ```
+- Other settings (environment variables in the service): `IDLE_POLL` (default 2 s), `IDLE_GRACE` (default 30 s), `LOG`; in buffered mode also `SAMPLE_EVERY` (default 30 s) and `FLUSH_SECS` (default 300 s).
+- Limits: nothing is monitored while idle (power problems need load, so that's when they happen). Both detectors watch the Pi's 5 V rail behind the DigiAMP+'s regulator, not the 12–24 V input.
 
 ### Troubleshooting
 

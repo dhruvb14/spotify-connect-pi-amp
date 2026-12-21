@@ -1,0 +1,5 @@
+#!/bin/sh
+# Called by librespot (--onevent) on player events. Records the Spotify volume
+# (0-65535) in RAM (/run is tmpfs) so pi-amp-powerlog can log it. No SD writes.
+[ "$PLAYER_EVENT" = volume_changed ] && [ -n "$VOLUME" ] && echo "$VOLUME" > /run/librespot/volume
+exit 0

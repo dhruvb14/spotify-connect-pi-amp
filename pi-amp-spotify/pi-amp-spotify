@@ -18,7 +18,12 @@ if [ -z "$CARD" ]; then echo "DigiAMP+ not found. aplay -l says:"; aplay -l; exi
 
 amixer -q -c "$CARD" sset Digital "$MAX_RAW" && echo "Card $CARD: hardware Digital pinned at raw $MAX_RAW"
 
+# Spotify volume for the power logger (RAM only); pi-amp-onevent updates it on changes.
+INITIAL_VOLUME=30
+[ -d /run/librespot ] && echo $(( INITIAL_VOLUME * 65535 / 100 )) > /run/librespot/volume
+
 exec /usr/local/lib/librespot/librespot --name "$NAME" --device-type speaker \
   --backend alsa --device "plughw:$CARD,0" --format S16 --bitrate 160 --dither none \
-  --mixer softvol --volume-ctrl log --volume-range 60 --initial-volume 30 \
+  --mixer softvol --volume-ctrl log --volume-range 60 --initial-volume "$INITIAL_VOLUME" \
+  --onevent /usr/local/bin/pi-amp-onevent \
   --cache /var/cache/librespot --disable-audio-cache

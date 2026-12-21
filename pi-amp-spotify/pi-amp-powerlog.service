@@ -3,6 +3,10 @@ Description=Pi Amp power/playback debug logger (RAM-buffered)
 After=sound.target
 
 [Service]
+# live = a line every second while playing, written every second;
+# buffered = a line every 30 s, written every 5 min. install.sh sets this
+# in pi-amp-powerlog.service.d/mode.conf. Events are always written at once.
+Environment=LOG_MODE=live
 ExecStart=/usr/local/bin/pi-amp-powerlog.sh
 # Send SIGTERM so the script flushes its RAM buffer before exiting.
 KillSignal=SIGTERM
