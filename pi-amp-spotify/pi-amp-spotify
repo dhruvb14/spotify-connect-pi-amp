@@ -4,8 +4,9 @@
 # Volume design: the amp's hardware "Digital" control is pinned at MAX_RAW, the
 # loudest level allowed. librespot uses software volume below that, so the
 # Spotify slider at 100% equals MAX_RAW and can never exceed it.
-# Digital raw scale: 207 = 0 dB, 0.5 dB per step. 199 = -4 dB, chosen by a ramp
-# test on the 12 V 1.5 A supply: no under-voltage up to -4 dB; heavy bass distorts slightly there.
+# Digital raw scale: 207 = 0 dB, 0.5 dB per step. MAX_RAW comes from /etc/default/pi-amp
+# (install.sh asks; find your own with `pi-amp-volume guide`). Default 199 = -4 dB, the
+# level found on a 12 V 1.5 A supply: no under-voltage, heavy bass distorts slightly.
 NAME="${SPOTIFY_NAME:-Pi Amp}"
 MAX_RAW="${MAX_RAW:-199}"
 CARD=""

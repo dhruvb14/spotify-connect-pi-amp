@@ -6,8 +6,8 @@
 # Here the process sleeps in the kernel until an edge arrives, and the kernel
 # queues timestamped edges, so fast spins are not lost on the slow CPU.
 #
-# Works on the amp's hardware "Digital" control, never above MAX_RAW (must match
-# MAX_RAW in pi-amp-spotify). Spotify's slider is a separate software stage
+# Works on the amp's hardware "Digital" control, never above MAX_RAW (from
+# /etc/default/pi-amp via the service, shared with pi-amp-spotify). Spotify's slider is a separate software stage
 # below this, so the two multiply rather than sync.
 import os, re, subprocess, sys
 from datetime import timedelta

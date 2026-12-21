@@ -20,6 +20,26 @@ sudo install -D -m 755 librespot /usr/local/lib/librespot/librespot
 sudo install -m 755 pi-amp-spotify pi-amp-onevent /usr/local/bin/
 sudo install -d -o librespot -g audio /var/cache/librespot
 /usr/local/lib/librespot/librespot --version
+echo "=== Volume cap ==="
+# Loudest level the amp may reach (hardware Digital, 0 dB = raw 207, 0.5 dB/step).
+# MAX_DB=-4 ./install.sh skips the question. Find your own with: pi-amp-volume guide
+CUR=$(sed -n 's/^MAX_RAW=//p' /etc/default/pi-amp 2>/dev/null)
+DEF_DB=-4; [ -n "$CUR" ] && DEF_DB=$(awk -v r="$CUR" 'BEGIN{printf "%g", (r-207)/2}')
+if [ -z "$MAX_DB" ]; then
+  MAX_DB=$DEF_DB
+  if [ -t 0 ]; then
+    echo "Volume cap in dB (0 = amp's full 0 dB, the most allowed; -4 was safe on a 12 V 1.5 A supply)."
+    echo "Weak supply or unsure? Start low (e.g. -10) and raise it later with pi-amp-volume."
+    read -r -p "Cap [$DEF_DB]: " a; [ -n "$a" ] && MAX_DB=$a
+  fi
+fi
+MAX_RAW=$(awk -v d="$MAX_DB" 'BEGIN{ if (d !~ /^-?[0-9]+(\.[0-9]+)?$/ || d > 0 || d < -60) exit 1; printf "%d", 207 + d*2 + 0.5 }') \
+  || { echo "Cap must be a number from -60 to 0 (dB)"; exit 1; }
+printf '%s\n' "# Pi Amp settings, read by librespot.service and pi-amp-knob.service." \
+  "# MAX_RAW: loudest hardware Digital level (207 = 0 dB, 0.5 dB/step). Change with: sudo pi-amp-volume set-cap DB" \
+  "MAX_RAW=$MAX_RAW" | sudo tee /etc/default/pi-amp >/dev/null
+echo "Cap: $MAX_DB dB (raw $MAX_RAW) in /etc/default/pi-amp"
+sudo install -m 755 pi-amp-volume /usr/local/bin/pi-amp-volume
 echo "=== Knob ==="
 sudo install -m 755 pi-amp-knob.py /usr/local/bin/pi-amp-knob.py
 sudo install -m 644 librespot.service pi-amp-knob.service /etc/systemd/system/
@@ -49,3 +69,4 @@ systemctl is-enabled -q pi-amp-powerlog && sudo systemctl restart pi-amp-powerlo
 echo
 echo "Done. Reboot now:  sudo reboot"
 echo "Then pick 'Pi Amp' in the Spotify app."
+echo "To find the loudest level your supply handles: pi-amp-volume guide"

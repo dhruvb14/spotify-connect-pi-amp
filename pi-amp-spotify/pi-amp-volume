@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""pi-amp-volume: check and set the amp's volume cap, and test louder levels
+against the power supply. Made to be driven by a person or by an AI assistant
+over SSH (add --json for machine-readable output; run `pi-amp-volume guide`).
+
+  pi-amp-volume status [--json]
+  pi-amp-volume test DB [--hold S] [--json]          one level, music must be playing
+  pi-amp-volume ramp --from DB --to DB [--step DB] [--hold S] [--confirm-every N] [--yes] [--json]
+  pi-amp-volume set-cap DB
+  pi-amp-volume guide
+
+Volume model: the hardware "Digital" control (raw 207 = 0 dB, 0.5 dB/step) is
+pinned at the cap MAX_RAW; Spotify's slider is software volume below it. A test
+raises Digital to the test level for --hold seconds and watches the same
+detectors as pi-amp-powerlog: the kernel rpi_volt under-voltage alarm, the
+firmware throttled flag, and audio underruns (XRUN). On any of them it drops
+straight back to the cap. It always returns to the cap when done or interrupted.
+Detectors watch the Pi's 5 V rail behind the amp's regulator, so they catch sag
+bad enough to starve the Pi, not mild sag on the 12-24 V input. Distortion is
+not detected: a person has to listen for it.
+
+Exit codes: 0 pass/ok, 1 a test failed, 2 could not run (usage, not playing, ...).
+"""
+import argparse, glob, json, os, re, signal, subprocess, sys, time
+
+CONF = "/etc/default/pi-amp"
+LOG = "/var/log/pi-amp-power.log"
+PCM = "/proc/asound/card0/pcm0p/sub0/status"
+VOLFILE = "/run/librespot/volume"
+RAW_0DB = 207
+HARD_MAX_DB = 0.0      # never test or set above 0 dB (raw 207); the amp can go to +24 dB and clip/overload
+MIN_DB = -60.0
+DEFAULT_RAW = 199
+
+def db_to_raw(db): return int(round(RAW_0DB + db * 2))
+def raw_to_db(raw): return (raw - RAW_0DB) / 2
+
+# ---------- readers ----------
+def read(path, default=""):
+    try:
+        with open(path) as f: return f.read().strip()
+    except OSError: return default
+
+def cap_raw():
+    m = re.search(r"^MAX_RAW=(\d+)", read(CONF), re.M)
+    return int(m.group(1)) if m else DEFAULT_RAW
+
+def digital():
+    out = subprocess.run(["amixer", "-c", "0", "sget", "Digital"], capture_output=True, text=True).stdout
+    m = re.search(r"Playback (\d+) \[", out)
+    return int(m.group(1)) if m else None
+
+def set_digital(raw):
+    subprocess.run(["amixer", "-q", "-c", "0", "sset", "Digital", str(raw)], check=True)
+
+def pcm_state():
+    for line in read(PCM, "closed").splitlines():
+        if line.startswith("state:"): return line.split()[1]
+    return "closed"
+
+def spotify_pct():
+    v = read(VOLFILE)
+    return round(int(v) * 100 / 65535) if v.isdigit() else None
+
+def throttled():
+    out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True).stdout
+    return int(out.strip().split("=")[-1], 16) if "=" in out else None
+
+ALARM = None
+for h in glob.glob("/sys/class/hwmon/hwmon*"):
+    if read(h + "/name") == "rpi_volt": ALARM = h + "/in0_lcrit_alarm"
+def alarm(): return read(ALARM, "0") == "1" if ALARM else False
+
+def cpu_times():
+    f = [int(x) for x in read("/proc/stat").splitlines()[0].split()[1:9]]
+    return sum(f), f[3] + f[4]
+
+def temp_c(): return int(read("/sys/class/thermal/thermal_zone0/temp", "0")) // 1000
+
+def logger_mode():
+    if subprocess.run(["systemctl", "is-active", "-q", "pi-amp-powerlog"]).returncode != 0: return None
+    env = subprocess.run(["systemctl", "show", "-p", "Environment", "--value", "pi-amp-powerlog"],
+                         capture_output=True, text=True).stdout
+    m = re.search(r"LOG_MODE=(\w+)", env)
+    return m.group(1) if m else "live"
+
+def log_marker(msg):
+    """Append a line to the power log so tests show up next to the logger's own lines."""
+    try:
+        with open(LOG, "a") as f: f.write(time.strftime("%F %T ") + "VOLTEST " + msg + "\n"); f.flush(); os.fsync(f.fileno())
+    except OSError: pass
+
+def recent_events(n=8):
+    try:
+        with open(LOG) as f: lines = f.readlines()[-400:]
+    except OSError: return []
+    keep = [l.rstrip() for l in lines if re.search(r"\*\*\*|PLAYBACK|VOLTEST|START mode|STOP", l)]
+    return keep[-n:]
+
+def need_root():
+    if os.geteuid() != 0:
+        os.execvp("sudo", ["sudo", sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
+
+def out(args, data, text):
+    print(json.dumps(data) if getattr(args, "json", False) else text, flush=True)
+
+# ---------- commands ----------
+def cmd_status(args):
+    cap = cap_raw(); d = digital(); t = throttled()
+    data = {"cap_raw": cap, "cap_db": raw_to_db(cap), "digital_raw": d,
+            "digital_db": raw_to_db(d) if d is not None else None, "playing": pcm_state() == "RUNNING",
+            "pcm": pcm_state(), "spotify_volume_pct": spotify_pct(), "throttled": hex(t) if t is not None else None,
+            "undervolt_alarm": alarm(), "temp_c": temp_c(), "logger": logger_mode(),
+            "hard_max_db": HARD_MAX_DB, "recent_log_events": recent_events()}
+    text = f"cap        {cap} raw = {raw_to_db(cap):+.1f} dB   (hard limit {HARD_MAX_DB:+.1f} dB)\n"
+    text += f"digital    {d} raw = {raw_to_db(d):+.1f} dB\n" if d is not None else "digital    ?\n"
+    text += (f"playback   {data['pcm']}   spotify volume {data['spotify_volume_pct']}%\n"
+             f"power      throttled={data['throttled']} undervolt_alarm={data['undervolt_alarm']} temp={data['temp_c']}C\n"
+             f"logger     {data['logger'] or 'off (sudo systemctl enable --now pi-amp-powerlog)'}\n"
+             "recent log events:\n  " + "\n  ".join(data["recent_log_events"] or ["(none)"]))
+    out(args, data, text)
+    return 0
+
+class Abort(Exception): pass
+
+def run_level(db, hold, cap):
+    """Hold Digital at db for hold seconds while watching the detectors. Returns a result dict."""
+    raw = db_to_raw(db)
+    t0 = throttled(); tot0, idle0 = cpu_times(); prev = (tot0, idle0)
+    res = {"level_db": raw_to_db(raw), "raw": raw, "hold_s": hold, "spotify_volume_pct": spotify_pct(),
+           "throttled_before": hex(t0) if t0 is not None else None, "result": "pass", "reason": None,
+           "peak_cpu_pct": 0, "xruns": 0}
+    log_marker(f"{raw_to_db(raw):+.1f}dB raw={raw} hold={hold}s spotify={res['spotify_volume_pct']}% start")
+    set_digital(raw)
+    start = time.time(); last_thr = 0.0; prev_state = pcm_state()
+    try:
+        while time.time() - start < hold:
+            time.sleep(0.5)
+            st = pcm_state()
+            if alarm(): res.update(result="fail", reason="kernel under-voltage alarm"); break
+            if st == "XRUN" and prev_state != "XRUN":
+                res["xruns"] += 1; res.update(result="fail", reason="audio underrun (XRUN)"); break
+            if st == "closed": res.update(result="aborted", reason="playback stopped during the test"); break
+            prev_state = st
+            if time.time() - last_thr >= 2:
+                last_thr = time.time(); t = throttled()
+                if t is not None and t != t0:
+                    res.update(result="fail", reason=f"firmware throttled flag changed to {hex(t)}"); break
+            tot, idle = cpu_times()
+            if tot > prev[0]:
+                res["peak_cpu_pct"] = max(res["peak_cpu_pct"], round(100 * ((tot - prev[0]) - (idle - prev[1])) / (tot - prev[0])))
+            prev = (tot, idle)
+    finally:
+        if res["result"] != "pass": set_digital(cap)     # back to safety at once
+    res["temp_c"] = temp_c()
+    t = throttled(); res["throttled_after"] = hex(t) if t is not None else None
+    log_marker(f"{res['level_db']:+.1f}dB {res['result'].upper()}" + (f" ({res['reason']})" if res["reason"] else "")
+               + f" peak_cpu={res['peak_cpu_pct']}% temp={res['temp_c']}C")
+    return res
+
+def preflight(args, levels):
+    if pcm_state() != "RUNNING":
+        out(args, {"error": "not_playing", "message": "Start music on the 'Pi Amp' Spotify device first, ideally bass-heavy, with the Spotify slider at 100%."},
+            "Not playing. Start music on 'Pi Amp' in Spotify (bass-heavy, slider at 100%) and try again.")
+        return False
+    bad = [l for l in levels if l > HARD_MAX_DB or l < MIN_DB]
+    if bad:
+        out(args, {"error": "out_of_range", "message": f"levels must be between {MIN_DB} and {HARD_MAX_DB} dB"},
+            f"Levels must be between {MIN_DB:+.1f} and {HARD_MAX_DB:+.1f} dB.")
+        return False
+    sp = spotify_pct()
+    if sp is not None and sp < 100 and not getattr(args, "json", False):
+        print(f"Note: Spotify slider is at {sp}%. Set it to 100% for a worst-case test.", flush=True)
+    return True
+
+def guard(cap):
+    def back(*_):
+        set_digital(cap); log_marker("interrupted, back to cap"); raise Abort()
+    signal.signal(signal.SIGINT, back); signal.signal(signal.SIGTERM, back)
+
+def fmt(r):
+    s = f"{r['level_db']:+5.1f} dB  {r['result'].upper():7} peak cpu {r['peak_cpu_pct']}%  temp {r.get('temp_c')}C"
+    return s + (f"  ({r['reason']})" if r["reason"] else "")
+
+def cmd_test(args):
+    need_root(); cap = cap_raw()
+    if not preflight(args, [args.db]): return 2
+    guard(cap)
+    try:
+        r = run_level(args.db, args.hold, cap)
+    except Abort:
+        out(args, {"result": "aborted", "reason": "interrupted"}, "Interrupted; back at the cap."); return 2
+    set_digital(cap)
+    r["cap_db"] = raw_to_db(cap)
+    r["note"] = "Back at the cap. Power detectors cannot hear distortion: ask the listener whether it sounded clean."
+    out(args, r, fmt(r) + f"\nBack at the cap ({raw_to_db(cap):+.1f} dB). Did it sound clean? If so: sudo pi-amp-volume set-cap {r['level_db']}")
+    return 0 if r["result"] == "pass" else (1 if r["result"] == "fail" else 2)
+
+def cmd_ramp(args):
+    need_root(); cap = cap_raw()
+    step = abs(args.step) if args.to >= args.from_ else -abs(args.step)
+    levels, l = [], args.from_
+    while (step > 0 and l <= args.to + 1e-9) or (step < 0 and l >= args.to - 1e-9):
+        levels.append(round(l * 2) / 2); l += step
+    if not preflight(args, levels): return 2
+    guard(cap); results = []; best = None
+    try:
+        for i, lv in enumerate(levels):
+            r = run_level(lv, args.hold, cap); results.append(r)
+            if not args.json: print(fmt(r), flush=True)
+            if r["result"] != "pass": break
+            best = r["level_db"]
+            if (not args.yes and args.confirm_every and (i + 1) % args.confirm_every == 0
+                    and i + 1 < len(levels) and sys.stdin.isatty()):
+                set_digital(cap)
+                if input(f"Held {lv:+.1f} dB. Sounding clean and want to go louder? [y/N] ").strip().lower() != "y": break
+    except Abort:
+        pass
+    set_digital(cap)
+    data = {"results": results, "highest_pass_db": best, "cap_db": raw_to_db(cap),
+            "note": "Back at the cap. Power-safe is not the same as clean: pick the highest level that also sounded undistorted."}
+    text = (f"\nHighest level with no power or underrun problem: {best:+.1f} dB" if best is not None else "\nNo level passed.")
+    text += f"\nBack at the cap ({raw_to_db(cap):+.1f} dB). To keep a level: sudo pi-amp-volume set-cap DB"
+    out(args, data, text)
+    return 0 if results and results[-1]["result"] == "pass" else 1
+
+def write_cap(raw):
+    lines = [l for l in read(CONF).splitlines() if not l.startswith("MAX_RAW=")]
+    if not any(l.startswith("#") for l in lines):
+        lines.insert(0, "# Pi Amp settings, read by librespot.service and pi-amp-knob.service.\n"
+                        "# MAX_RAW: loudest hardware Digital level (207 = 0 dB, 0.5 dB/step). Set with: sudo pi-amp-volume set-cap DB")
+    lines.append(f"MAX_RAW={raw}")
+    with open(CONF + ".tmp", "w") as f: f.write("\n".join(lines) + "\n")
+    os.replace(CONF + ".tmp", CONF)
+
+def cmd_set_cap(args):
+    need_root()
+    if not (MIN_DB <= args.db <= HARD_MAX_DB):
+        print(f"Cap must be between {MIN_DB:+.1f} and {HARD_MAX_DB:+.1f} dB."); return 2
+    raw = db_to_raw(args.db); old = cap_raw()
+    write_cap(raw)
+    set_digital(raw)   # the launcher pins Digital at the cap; do the same now, no librespot restart needed
+    subprocess.run(["systemctl", "try-restart", "pi-amp-knob"])   # knob re-reads the cap
+    log_marker(f"cap changed {raw_to_db(old):+.1f}dB -> {raw_to_db(raw):+.1f}dB")
+    out(args, {"cap_raw": raw, "cap_db": raw_to_db(raw), "previous_cap_db": raw_to_db(old)},
+        f"Cap set to {raw_to_db(raw):+.1f} dB (raw {raw}), was {raw_to_db(old):+.1f} dB. Saved in {CONF}.")
+    return 0
+
+GUIDE = """\
+How to find this amp's safe maximum volume (for a person or an AI assistant)
+
+Every power supply and speaker is different, so the cap is set per install.
+Raising it risks two things: the supply sagging until the Pi browns out or
+reboots, and audible distortion (clipping) on bass. This tool detects the first;
+only a listener can judge the second.
+
+1. Check:  pi-amp-volume status --json
+   Note cap_db, and whether the logger is on (recommended:
+   sudo systemctl enable --now pi-amp-powerlog, so tests are recorded with CPU
+   and volume context in /var/log/pi-amp-power.log).
+2. Ask the listener to play bass-heavy music on the "Pi Amp" Spotify device
+   with the Spotify slider at 100%, to stand by the speakers, and to be ready
+   to say stop. Each test plays louder than normal.
+3. Test one level at a time, starting at the current cap and going up 1 dB:
+     sudo pi-amp-volume test -3 --hold 20 --json
+   It holds the level, watches under-voltage, the throttled flag and audio
+   underruns, then returns to the cap. Exit 0 = power OK, 1 = failed (it
+   already dropped back), 2 = could not run (read "error").
+4. After each pass, ask the listener: did it sound clean, or distorted on bass?
+   Stop at the first distortion, any failure, or when the listener says it is
+   loud enough. Do not go above 0 dB (the tool refuses). Every 5 steps, check
+   in with the listener before going on.
+5. Set the cap to the highest level that both passed and sounded clean
+   (or lower, if the listener prefers):
+     sudo pi-amp-volume set-cap -3
+6. Optionally confirm with a longer hold at the new cap (--hold 120) on the
+   loudest track, then read the session in the log:
+     pi-amp-volume status    (recent_log_events)
+
+Never raise volume while the listener has asked to stop. If they say it is too
+loud, run: sudo pi-amp-volume set-cap <a lower dB> or amixer -c 0 sset Digital 137
+(-35 dB) as an emergency.
+"""
+
+def main():
+    p = argparse.ArgumentParser(prog="pi-amp-volume", description=__doc__.split("\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("status"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_status)
+    s = sub.add_parser("test"); s.add_argument("db", type=float); s.add_argument("--hold", type=int, default=20)
+    s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_test)
+    s = sub.add_parser("ramp"); s.add_argument("--from", dest="from_", type=float, required=True)
+    s.add_argument("--to", type=float, required=True); s.add_argument("--step", type=float, default=1.0)
+    s.add_argument("--hold", type=int, default=10); s.add_argument("--confirm-every", type=int, default=5)
+    s.add_argument("--yes", action="store_true", help="don't stop to ask every --confirm-every steps")
+    s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_ramp)
+    s = sub.add_parser("set-cap"); s.add_argument("db", type=float); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_set_cap)
+    s = sub.add_parser("guide"); s.set_defaults(f=lambda a: print(GUIDE) or 0)
+    a = p.parse_args(); sys.exit(a.f(a))
+
+if __name__ == "__main__":
+    main()

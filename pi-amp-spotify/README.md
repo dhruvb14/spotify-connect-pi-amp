@@ -46,7 +46,9 @@ Then pick **Pi Amp** in the Spotify app. Check health with `~/pi-amp-spotify/sta
 | `pi-amp-spotify` | `/usr/local/bin/` | Finds the DigiAMP+ card, pins the hardware volume cap, starts librespot |
 | `pi-amp-onevent` | `/usr/local/bin/` | librespot `--onevent` hook: writes the Spotify volume (0–65535) to `/run/librespot/volume` (RAM) for the logger |
 | `pi-amp-knob.py` | `/usr/local/bin/` | Knob daemon (libgpiod edge events) |
-| `librespot.service`, `pi-amp-knob.service` | `/etc/systemd/system/` | Services; `MAX_RAW` is set here |
+| `librespot.service`, `pi-amp-knob.service` | `/etc/systemd/system/` | Services; both read `MAX_RAW` from `/etc/default/pi-amp` |
+| `/etc/default/pi-amp` | written by `install.sh` | The volume cap (`MAX_RAW`), asked for at install; change with `sudo pi-amp-volume set-cap DB` |
+| `pi-amp-volume` | `/usr/local/bin/` | Cap tool: `status`, `test DB`, `ramp`, `set-cap DB`, `guide`; `--json` for AI use. Tests hold a level while watching under-voltage, the throttled flag and XRUNs, and drop to the cap on any trip |
 | `status.sh` | (run in place) | Power, volume, playback, ALSA buffer sizes and service health |
 | `pi-amp-powerlog.sh` + `.service` | `/usr/local/bin/`, `/etc/systemd/system/` | **Debug logger, installed but not enabled.** Sleeps while idle; during playback samples power, underruns, CPU (system + librespot) and volume (Spotify + hardware) every second. `install.sh` asks for the write mode: `live` (a line every second, written every second) or `buffered` (a line every 30 s, written every 5 min); saved in `pi-amp-powerlog.service.d/mode.conf`. Dips and underruns are always written and fsynced at once with full CPU/volume context. ~1–2% CPU while playing. Enable: `sudo systemctl enable --now pi-amp-powerlog` |
 
@@ -55,7 +57,7 @@ Then pick **Pi Amp** in the Spotify app. Check health with `~/pi-amp-spotify/sta
 - The amp's hardware `Digital` control is **pinned at raw 199 (−4 dB)** when librespot starts. Raw scale: 207 = 0 dB, 0.5 dB per step.
 - librespot uses **software volume** (`--mixer softvol --volume-ctrl log --volume-range 60`) below that. Spotify's slider at 100% equals −4 dB and cannot go louder.
 - The knob turns the hardware `Digital` control in 3 dB steps and never goes above `MAX_RAW`. Pressing it mutes (sets 0) and pressing again restores. Knob and Spotify slider are separate stages, so they multiply and don't sync with each other.
-- Why −4 dB: on the 12 V 1.5 A supply, ramp tests went from −35 dB up to −4 dB with no under-voltage and no reboot. At −4 dB heavy bass distorts slightly (at 12 V the amp runs out of output voltage on bass peaks), which was judged acceptable; speakers are rated 50 W+ RMS each. Drop to raw 195 (−6 dB) for clean bass. A 19–24 V supply raises the clipping point by roughly 4–6 dB. To change the cap, edit `MAX_RAW` in **both** service files, then `sudo systemctl daemon-reload && sudo systemctl restart librespot pi-amp-knob`. Only raise it with a stronger supply (planned: 24 V 2.5 A, measure ≤ 24.5 V unloaded first, or 19 V 3 A).
+- Why −4 dB: on the 12 V 1.5 A supply, ramp tests went from −35 dB up to −4 dB with no under-voltage and no reboot. At −4 dB heavy bass distorts slightly (at 12 V the amp runs out of output voltage on bass peaks), which was judged acceptable; speakers are rated 50 W+ RMS each. Drop to raw 195 (−6 dB) for clean bass. A 19–24 V supply raises the clipping point by roughly 4–6 dB. To change the cap: `sudo pi-amp-volume set-cap DB` (or edit `/etc/default/pi-amp` and restart both services). Only raise it with a stronger supply (planned: 24 V 2.5 A, measure ≤ 24.5 V unloaded first, or 19 V 3 A).
 - Note: `amixer` percentages on this chip are raw steps, not loudness. 69% is −32 dB, 10% is about −93 dB (silent). Use raw numbers.
 
 ## ALSA shim: the symbol-version bug (fixed in the build; shim kept as fallback)
@@ -121,7 +123,7 @@ sudo cat /var/log/pi-amp-power.log             # power logger (dips are fsynced 
 ```
 
 - **Connects but silent, librespot near 80% CPU:** the binary lacks ALSA symbol versions. Rebuild with `build/` (the build refuses to output such a binary), or enable the fallback shim as described in `alsa-versionfix.c`.
-- **Pi reboots at high volume:** power supply sagging. Check `vcgencmd get_throttled` (non-zero = under-voltage happened), lower `MAX_RAW`, or use the bigger supply.
+- **Pi reboots at high volume:** power supply sagging. Check `vcgencmd get_throttled` (non-zero = under-voltage happened), lower the cap with `sudo pi-amp-volume set-cap`, or use the bigger supply.
 - **Device disappears from Spotify / can't connect:** `sudo systemctl restart librespot`. Attaching a debugger to librespot pauses it and breaks the Connect handshake.
 
 ## Debug access used during setup

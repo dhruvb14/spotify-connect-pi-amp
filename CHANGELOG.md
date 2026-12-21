@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-20: volume cap set per install, `pi-amp-volume` tool
+
+- `install.sh` asks for the volume cap in dB (default −4; `MAX_DB=-4 ./install.sh` skips the question) and saves it in `/etc/default/pi-amp`. Both services read it from there, so the cap is no longer copied into two unit files.
+- New `pi-amp-volume` with `status`, `test DB`, `ramp`, `set-cap DB` and `guide`. A test holds a louder level while music plays, watches under-voltage, the throttled flag and underruns, and drops back to the cap on any trip or interrupt. It refuses levels above 0 dB.
+- Every command takes `--json` and has clear exit codes, so an AI assistant can find the cap with you over SSH. `pi-amp-volume guide` tells it the procedure.
+- Tests write `VOLTEST` lines into the power log.
+- `status.sh` reads the cap from `/etc/default/pi-amp`.
+
 ## 2026-12-20: power logger, live mode and event context
 
 - `pi-amp-powerlog` has two write modes, picked when `install.sh` runs (or set with `LOG_MODE=live|buffered`):

@@ -3,8 +3,10 @@ Description=Volume knob for the DigiAMP+
 After=sound.target
 
 [Service]
-# Keep in sync with MAX_RAW in librespot.service.
+# Volume cap (hardware Digital raw, 207 = 0 dB, 0.5 dB/step) comes from
+# /etc/default/pi-amp, written by install.sh and `pi-amp-volume set-cap`.
 Environment="MAX_RAW=199"
+EnvironmentFile=-/etc/default/pi-amp
 ExecStart=/usr/bin/python3 /usr/local/bin/pi-amp-knob.py
 Restart=always
 RestartSec=5

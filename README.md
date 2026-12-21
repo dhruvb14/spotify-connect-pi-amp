@@ -88,7 +88,12 @@ Why not moOde: current moOde is 64-bit only. The last 32-bit release, 8.3.9, has
 4. On the Pi: `tar xzf pi-amp-spotify.tar.gz && cd pi-amp-spotify && ./install.sh && sudo reboot`
 5. Pick **Pi Amp** in the Spotify app.
 
-`install.sh` installs `alsa-utils` and `python3-libgpiod`, sets `dtparam=audio=off`, adds `dtoverlay=rpi-digiampplus,auto_mute_amp` (backup at `config.txt.pi-amp.bak`), creates the `librespot` user and enables both services. `./uninstall.sh` reverses it.
+`install.sh` installs `alsa-utils` and `python3-libgpiod`, sets `dtparam=audio=off`, adds `dtoverlay=rpi-digiampplus,auto_mute_amp` (backup at `config.txt.pi-amp.bak`), creates the `librespot` user and enables both services. It asks two questions (answer ahead of time with `MAX_DB=-4 LOG_MODE=live ./install.sh`):
+
+- **Volume cap in dB** (default −4, saved in `/etc/default/pi-amp`). Your supply and speakers decide what's safe; with a weak or unknown supply start low (−10) and raise it later with `pi-amp-volume` (see [Finding your volume cap](#finding-your-volume-cap)).
+- **Logger write mode**: `live` or `buffered` (see the logger section).
+
+`./uninstall.sh` reverses it.
 
 ### What runs
 
@@ -96,6 +101,7 @@ Why not moOde: current moOde is 64-bit only. The last 32-bit release, 8.3.9, has
 | --- | --- |
 | `librespot.service` → `pi-amp-spotify` | Finds the amp card, pins the hardware volume cap, starts librespot (160 kbps, dither off, softvol) |
 | `pi-amp-onevent` | Called by librespot on player events; records the Spotify volume in RAM for the logger |
+| `pi-amp-volume` | Shows and sets the volume cap, and tests louder levels against the power detectors (made to be driven by a person or an AI) |
 | `pi-amp-knob.service` → `pi-amp-knob.py` | Turns the amp's `Digital` control in 3 dB steps, press to mute, never above the cap |
 | `pi-amp-powerlog.service` → `pi-amp-powerlog.sh` (installed, off) | SD-friendly power and underrun logger for debugging; see below |
 | `status.sh` | One-shot health check |
@@ -131,7 +137,7 @@ sudo systemctl disable --now pi-amp-powerlog   # turn it off (flushes its buffer
 | Symptom | Fix |
 | --- | --- |
 | Connects but silent, librespot near 80% CPU | The binary lacks ALSA symbol versions (period size reads as 0). Rebuild with `build/`, or use the fallback shim (see below) |
-| Pi reboots at high volume | Supply sagging: check `vcgencmd get_throttled`, lower `MAX_RAW`, or use the bigger supply |
+| Pi reboots at high volume | Supply sagging: check `vcgencmd get_throttled`, lower the cap (`sudo pi-amp-volume set-cap -8`), or use the bigger supply |
 | Vanishes from Spotify | `sudo systemctl restart librespot` |
 | Too loud, emergency | `amixer -c 0 sset Digital 137` (−35 dB) |
 
@@ -168,12 +174,30 @@ The first workaround was `libalsa-versionfix.so` ([source](pi-amp-spotify/alsa-v
 
 ## Volume and power limits
 
-Maximum volume is capped at **−4 dB** (hardware `Digital` raw 199) on the 12 V 1.5 A supply. That was the loudest level in ramp tests with no under-voltage and no reboots; heavy bass distorts slightly there.
+The cap is set per install (`/etc/default/pi-amp`). On this build it is **−4 dB** (hardware `Digital` raw 199) on the 12 V 1.5 A supply. That was the loudest level in ramp tests with no under-voltage and no reboots; heavy bass distorts slightly there.
 
 - **Two volume stages:** the amp's hardware `Digital` control sits at the cap, and the Spotify slider is software volume below it (`--volume-ctrl log --volume-range 60`). The knob moves the hardware control in 3 dB steps. The two stages multiply and don't sync.
 - **Raw scale:** 207 = 0 dB, 0.5 dB per step. `amixer` percentages are raw steps, not loudness: 69% is about −32 dB, so use raw numbers.
-- **Changing the cap:** edit `MAX_RAW` in both `librespot.service` and `pi-amp-knob.service`, then `sudo systemctl daemon-reload && sudo systemctl restart librespot pi-amp-knob`. Raw 195 (−6 dB) gives clean bass. Raise it only with a 19–24 V supply, which adds roughly 4–6 dB of clean headroom.
+- **Changing the cap:** `sudo pi-amp-volume set-cap -6` writes `/etc/default/pi-amp` (read by both services), applies it right away and restarts the knob; no Spotify restart needed. Here −6 dB gives clean bass. Raise it only with a 19–24 V supply, which adds roughly 4–6 dB of clean headroom.
 - **What the detectors see:** `vcgencmd get_throttled` and the kernel `rpi_volt` alarm watch the Pi's 5 V rail behind the amp's regulator, not the 12 V input. An inline DC meter on the 12 V lead shows the real draw.
+
+### Finding your volume cap
+
+Every supply and speaker set is different, so test yours with `pi-amp-volume`. Music must be playing on **Pi Amp**, ideally bass-heavy with the Spotify slider at 100% (the worst case), and someone must be listening.
+
+```bash
+pi-amp-volume status                          # cap, current level, power flags, recent log events
+sudo pi-amp-volume test -3 --hold 20          # hold -3 dB for 20 s, then back to the cap
+sudo pi-amp-volume ramp --from -6 --to -1     # 1 dB steps, 10 s each; asks every 5 steps
+sudo pi-amp-volume set-cap -3                 # keep a level
+pi-amp-volume guide                           # the step-by-step procedure
+```
+
+- A test raises the hardware volume to the test level and watches the same detectors as the logger: the kernel under-voltage alarm, the firmware throttled flag, and audio underruns. If any trips, it drops straight back to the cap. It always returns to the cap when finished or interrupted (Ctrl-C).
+- It refuses to go above 0 dB. It cannot hear distortion: a pass means the power held, and the listener decides whether it sounded clean.
+- Each test writes `VOLTEST` start and result lines to `/var/log/pi-amp-power.log`. With the logger on, the per-second CPU and volume lines around them show what the Pi was doing.
+- **With an AI assistant:** give it SSH access to the Pi and ask it to find your cap. Every command takes `--json` and uses exit codes 0 (power held), 1 (failed and already back at the cap) and 2 (couldn't run, for example nothing playing). `pi-amp-volume guide` is written for the assistant. It steps up 1 dB at a time, asks you after each level whether it sounded clean, checks in every 5 steps, stops when you say so, then runs `set-cap`.
+- Not yet observed on real hardware: a test failing on a real power dip. The drop-back code ran in an interrupted test, but no brownout has been triggered on purpose.
 
 ## 3D-printed case
 
